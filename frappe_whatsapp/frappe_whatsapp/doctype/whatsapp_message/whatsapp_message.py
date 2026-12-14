@@ -6,7 +6,7 @@ from frappe import _, throw
 from frappe.model.document import Document
 from frappe.integrations.utils import make_post_request
 
-from frappe_whatsapp.utils import get_whatsapp_account, format_number
+from frappe_whatsapp.utils import get_whatsapp_account, format_number, recipient_fields
 
 class WhatsAppMessage(Document):
     def validate(self):
@@ -80,16 +80,19 @@ class WhatsAppMessage(Document):
 
             data = {
                 "messaging_product": "whatsapp",
-                "to": format_number(self.to),
+                **recipient_fields(self.to),
                 "type": self.content_type,
             }
             if self.is_reply and self.reply_to_message_id:
                 data["context"] = {"message_id": self.reply_to_message_id}
             if self.content_type in ["document", "image", "video"]:
-                data[self.content_type.lower()] = {
-                    "link": link,
-                    "caption": self.message,
-                }
+                media = {"link": link}
+                # The CRM sends the file URL as the message when there is no caption; do not echo it.
+                if self.message and self.message != self.attach:
+                    media["caption"] = self.message
+                if self.content_type == "document":
+                    media["filename"] = (self.attach or "").rstrip("/").split("/")[-1].split("?")[0] or "document"
+                data[self.content_type.lower()] = media
             elif self.content_type == "reaction":
                 data["reaction"] = {
                     "message_id": self.reply_to_message_id,
@@ -199,7 +202,7 @@ class WhatsAppMessage(Document):
         template = frappe.get_doc("WhatsApp Templates", self.template)
         data = {
             "messaging_product": "whatsapp",
-            "to": format_number(self.to),
+            **recipient_fields(self.to),
             "type": "template",
             "template": {
                 "name": template.actual_name or template.template_name,

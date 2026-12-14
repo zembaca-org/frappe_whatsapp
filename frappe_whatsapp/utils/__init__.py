@@ -182,3 +182,21 @@ def format_number(number):
         number = number[1 : len(number)]
 
     return number
+
+
+def is_bsuid(value):
+    """True for a WhatsApp Business-Scoped User ID (e.g. ``US.13491208655302741918``).
+
+    Phone numbers are digits (optionally with a leading +); BSUIDs start with an
+    ISO country code and a period.
+    """
+    return bool(value) and bool(__import__("re").match(r"^[A-Z]{2}\.", str(value).strip()))
+
+
+def recipient_fields(value):
+    """Recipient part of a send request: ``to`` for phone numbers, ``recipient`` for BSUIDs."""
+    value = str(value or "").strip()
+    if is_bsuid(value):
+        return {"recipient": value}
+    return {"to": format_number(value)}
+
