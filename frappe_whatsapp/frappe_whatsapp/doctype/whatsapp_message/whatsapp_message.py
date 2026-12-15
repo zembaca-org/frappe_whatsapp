@@ -58,8 +58,43 @@ class WhatsAppMessage(Document):
         # since message_type is read_only and cannot be set from the UI.
         if self.template:
             self.message_type = "Template"
+        self.set_recipient_from_reference()
         self.send_outgoing()
         self.create_whatsapp_profile()
+
+    def set_recipient_from_reference(self):
+        """Fill an empty `to` from the linked record.
+
+        Frappe CRM sends `to` = the lead's mobile_no, which is empty for customers who hide their
+        phone number (WhatsApp username / BSUID). Use the sender of the latest incoming message on
+        the same record, then the record's own WhatsApp fields.
+        """
+        if self.type != "Outgoing" or (self.to or "").strip():
+            return
+        if not (self.reference_doctype and self.reference_name):
+            return
+        last = frappe.get_all(
+            "WhatsApp Message",
+            filters={
+                "reference_doctype": self.reference_doctype,
+                "reference_name": self.reference_name,
+                "type": "Incoming",
+            },
+            fields=["from"],
+            order_by="creation desc",
+            limit=1,
+        )
+        if last and last[0].get("from"):
+            self.to = last[0]["from"]
+            return
+        meta = frappe.get_meta(self.reference_doctype)
+        for field in ("c2g_whatsapp_user_id", "whatsapp_no", "mobile_no"):
+            if meta.has_field(field):
+                value = frappe.db.get_value(self.reference_doctype, self.reference_name, field)
+                if value:
+                    self.to = value
+                    return
+        frappe.throw(_("This record has no WhatsApp number or WhatsApp user ID to send to."))
 
     def send_outgoing(self):
         """Dispatch an Outgoing message to Meta.
